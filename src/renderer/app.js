@@ -57,6 +57,41 @@
     return parts.join(' ');
   }
 
+  /** Primary + backup destinations, in failover order. */
+  const destsOf = (t) => [{ host: t.remoteHost, port: t.remotePort }, ...(t.fallbacks || [])];
+
+  /**
+   * Parses an Oracle connect descriptor (tnsnames / PHP oci_connect string) or plain
+   * "host:port" lines. Returns { addresses: [{host, port}], serviceName }.
+   */
+  function parseTns(text) {
+    const addresses = [];
+    const chunks = text.split(/\(\s*ADDRESS\s*=/i);
+    if (chunks.length > 1) {
+      for (const c of chunks.slice(1)) {
+        const h = /HOST\s*=\s*([^)\s]+)/i.exec(c);
+        const p = /PORT\s*=\s*(\d+)/i.exec(c);
+        if (h) addresses.push({ host: h[1], port: p ? Number(p[1]) : 1521 });
+      }
+    } else {
+      for (const line of text.split(/[\n,;]+/)) {
+        const m = /^\s*([a-z0-9.-]+):(\d{1,5})\s*$/i.exec(line);
+        if (m) addresses.push({ host: m[1], port: Number(m[2]) });
+      }
+    }
+    const sn = /SERVICE_NAME\s*=\s*([^)\s]+)/i.exec(text) || /\bSID\s*=\s*([^)\s]+)/i.exec(text);
+    const seen = new Set();
+    return {
+      addresses: addresses.filter((a) => a.port >= 1 && a.port <= 65535 && !seen.has(`${a.host}:${a.port}`) && seen.add(`${a.host}:${a.port}`)),
+      serviceName: sn ? sn[1] : '',
+    };
+  }
+
+  function localDescriptor(d, serviceName) {
+    const host = d.localBindAddress && d.localBindAddress !== '0.0.0.0' ? d.localBindAddress : '127.0.0.1';
+    return `(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=${host})(PORT=${d.localPort}))(CONNECT_DATA=(SERVER=DEDICATED)(SERVICE_NAME=${serviceName})))`;
+  }
+
   // ------------------------------------------------------------ toasts / modal / menu
   const TOAST_ICON = { success: 'check', warn: 'alert', error: 'alert', info: 'info' };
   function toast(title, body = '', kind = 'info', ms = 4500) {
@@ -88,6 +123,27 @@
         else if (e.target === wrap) done(false);
       };
       $('[data-r="1"]', wrap).focus();
+    });
+  }
+
+  function textDialog({ title, text, placeholder = '', ok = 'Applica' }) {
+    return new Promise((resolve) => {
+      const wrap = $('#modal');
+      wrap.innerHTML = `<div class="modal modal-wide" role="dialog" aria-modal="true">
+        <h2>${esc(title)}</h2><p>${text}</p>
+        <textarea class="textarea mono" spellcheck="false" placeholder="${esc(placeholder)}"></textarea>
+        <div class="btns"><button class="btn btn-ghost" data-r="0">Annulla</button>
+        <button class="btn btn-primary" data-r="1">${esc(ok)}</button></div></div>`;
+      wrap.hidden = false;
+      const ta = $('textarea', wrap);
+      const done = (v) => { wrap.hidden = true; wrap.innerHTML = ''; document.removeEventListener('keydown', onKey, true); resolve(v); };
+      const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+      document.addEventListener('keydown', onKey, true);
+      wrap.onclick = (e) => {
+        const b = e.target.closest('[data-r]');
+        if (b) done(b.dataset.r === '1' ? ta.value : null);
+      };
+      ta.focus();
     });
   }
 
@@ -234,11 +290,7 @@
           <div class="node-sub">${esc(t.username)} · SSH :${t.sshPort}</div>
         </div>
         <div class="link"></div>
-        <div class="node target" title="${esc(t.remoteHost)}:${t.remotePort}">
-          <div class="node-ico">${icon('database')}</div>
-          <div class="node-label">${esc(t.remoteHost)}:${t.remotePort}</div>
-          <div class="node-sub">${esc(SERVICE[t.remotePort] || 'Servizio remoto')}</div>
-        </div>
+        ${targetNodeHtml(t, s)}
       </div>
       ${errorHtml(s)}
       <div class="tcard-foot">
@@ -251,6 +303,24 @@
         </div>
       </div>
     </article>`;
+  }
+
+  function targetNodeHtml(t, s) {
+    const dests = destsOf(t);
+    const idx = s.status === 'connected' && s.activeDest < dests.length ? s.activeDest || 0 : 0;
+    const d = dests[idx];
+    const title = dests.map((x, i) => `${i === 0 ? 'Principale' : `Riserva ${i}`}: ${x.host}:${x.port}${i === idx ? '  ← in uso' : ''}`).join('\n');
+    let sub = esc(SERVICE[d.port] || 'Servizio remoto');
+    if (dests.length > 1) {
+      sub = idx > 0
+        ? `<span class="failover-on">${icon('refresh')}riserva ${idx}/${dests.length - 1} in uso</span>`
+        : `${sub} · <span class="failover">+${dests.length - 1} riserv${dests.length > 2 ? 'e' : 'a'}</span>`;
+    }
+    return `<div class="node target" title="${esc(title)}">
+          <div class="node-ico">${icon('database')}${dests.length > 1 ? `<span class="node-count">${dests.length}</span>` : ''}</div>
+          <div class="node-label">${esc(d.host)}:${d.port}</div>
+          <div class="node-sub">${sub}</div>
+        </div>`;
   }
 
   const EMPTY_ART = `<svg class="empty-art" viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
@@ -271,7 +341,7 @@
     const list = state.tunnels.filter((t) => {
       if (state.env !== 'all' && t.environment !== state.env) return false;
       if (!q) return true;
-      return [t.name, t.description, t.sshHost, t.remoteHost, t.username, String(t.localPort), String(t.remotePort), t.jump && t.jump.host]
+      return [t.name, t.description, t.sshHost, t.remoteHost, t.username, String(t.localPort), String(t.remotePort), t.jump && t.jump.host, ...(t.fallbacks || []).map((f) => `${f.host}:${f.port}`)]
         .some((v) => v && String(v).toLowerCase().includes(q));
     });
     if (!list.length) {
@@ -385,7 +455,7 @@
     return {
       id: '', name: '', description: '', environment: 'test',
       sshHost: '', sshPort: 22, username: '', authType: 'key', keyPath: '~/.ssh/id_ed25519',
-      localBindAddress: '127.0.0.1', localPort: p, remoteHost: '', remotePort: 1521,
+      localBindAddress: '127.0.0.1', localPort: p, remoteHost: '', remotePort: 1521, fallbacks: [],
       autoConnect: false,
       jump: { enabled: false, host: '', port: 22, username: '', authType: 'key', keyPath: '~/.ssh/id_ed25519' },
     };
@@ -394,9 +464,10 @@
   function openEditor(id) {
     const t = id ? tunnelById(id) : null;
     const draft = t ? JSON.parse(JSON.stringify(t)) : blankTunnel();
+    if (!Array.isArray(draft.fallbacks)) draft.fallbacks = [];
     const flags = (t && t.secrets) || {};
     delete draft.secrets;
-    editor = { draft, secrets: {}, flags, isNew: !t, test: null };
+    editor = { draft, secrets: {}, flags, isNew: !t, test: null, serviceName: '' };
     openDrawer('<div id="editorRoot" style="display:contents"></div>', { type: 'edit', id: id || null });
     renderEditor();
     setTimeout(() => { const f = $('#drawer [data-k="name"]'); if (f && !t) f.focus(); }, 300);
@@ -449,7 +520,8 @@
     return `${icon('laptop')}<span>${esc(bindLabel(d))}:${esc(d.localPort || '?')}</span><span class="arrow">→</span>
       ${d.jump.enabled ? `<span>${esc(d.jump.host || 'jump')}</span><span class="arrow">→</span>` : ''}
       <span>${esc(d.username || 'utente')}@${esc(d.sshHost || 'server-ssh')}</span><span class="arrow">→</span>
-      ${icon('database')}<span>${esc(d.remoteHost || 'destinazione')}:${esc(d.remotePort || '?')}</span>`;
+      ${icon('database')}<span>${esc(d.remoteHost || 'destinazione')}:${esc(d.remotePort || '?')}</span>
+      ${d.fallbacks.length ? `<span class="arrow">(+${d.fallbacks.length} di riserva)</span>` : ''}`;
   }
 
   function testHtml() {
@@ -508,7 +580,22 @@
         <div class="fsection">
           <div class="fsection-title">${icon('database')}Destinazione (raggiungibile dal server)</div>
           <div class="presets">${PRESETS.map(([n, p]) => `<button type="button" class="preset" data-preset="${p}">${esc(n)} · ${p}</button>`).join('')}</div>
-          <div class="row c31">${input('remoteHost', { label: 'Host', placeholder: 'db-oracle.interno', hint: 'Come lo vede il server SSH (es. localhost o IP interno)' })}${input('remotePort', { label: 'Porta', type: 'number' })}</div>
+          <div class="row ${d.fallbacks.length ? 'c31x' : 'c31'}">${input('remoteHost', { label: d.fallbacks.length ? 'Host principale' : 'Host', placeholder: 'db-oracle.interno', hint: 'Come lo vede il server SSH (es. localhost o IP interno)' })}${input('remotePort', { label: 'Porta', type: 'number' })}${d.fallbacks.length ? '<span></span>' : ''}</div>
+          ${d.fallbacks.map((f, i) => `<div class="row c31x">
+            ${input(`fallbacks.${i}.host`, { label: `Riserva ${i + 1}`, placeholder: 'host di riserva' })}
+            ${input(`fallbacks.${i}.port`, { label: 'Porta', type: 'number' })}
+            <button type="button" class="icon-btn fb-del" data-action="fb-remove" data-i="${i}" title="Rimuovi">${icon('trash')}</button>
+          </div>`).join('')}
+          ${d.fallbacks.length ? '<p class="hint">Failover: ogni connessione usa la destinazione principale; se non risponde prova le riserve nell\'ordine. Il tuo client usa sempre lo stesso indirizzo locale.</p>' : ''}
+          <div class="btn-row" style="padding:2px 0 0">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="fb-add" ${d.fallbacks.length >= 5 ? 'disabled' : ''}>${icon('plus')}Aggiungi destinazione di riserva</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="paste-tns">${icon('database')}Incolla stringa Oracle (TNS)</button>
+          </div>
+          ${editor.serviceName ? `<div class="tns-box">
+            <div><b>Stringa di connessione per la tua app in locale</b><small>Usa questa al posto dell'elenco ADDRESS originale: il failover lo gestisce EasyTunnel.</small></div>
+            <code class="mono" id="tnsLocal">${esc(localDescriptor(d, editor.serviceName))}</code>
+            <button type="button" class="btn btn-sm" data-action="copy-tns">${icon('copy')}Copia</button>
+          </div>` : ''}
         </div>
 
         <div class="fsection">
@@ -542,6 +629,7 @@
   function validateDraft() {
     const d = editor.draft;
     const req = ['name', 'sshHost', 'username', 'remoteHost', 'localPort', 'remotePort'];
+    d.fallbacks.forEach((_, i) => req.push(`fallbacks.${i}.host`, `fallbacks.${i}.port`));
     if (d.authType === 'key') req.push('keyPath');
     if (d.jump.enabled) req.push('jump.host', 'jump.username');
     if (d.jump.enabled && d.jump.authType === 'key') req.push('jump.keyPath');
@@ -770,6 +858,36 @@
         }
         return;
       }
+      case 'fb-add':
+        editor.draft.fallbacks.push({ host: '', port: editor.draft.remotePort || '' });
+        renderEditor();
+        setTimeout(() => { const f = $(`#drawer [data-k="fallbacks.${editor.draft.fallbacks.length - 1}.host"]`); if (f) f.focus(); }, 0);
+        return;
+      case 'fb-remove':
+        editor.draft.fallbacks.splice(Number(a.dataset.i), 1);
+        return renderEditor();
+      case 'paste-tns': {
+        const txt = await textDialog({
+          title: 'Incolla la stringa di connessione Oracle',
+          text: 'Incolla il descrittore TNS (anche dalla configurazione PHP) oppure un elenco <span class="mono">host:porta</span>, uno per riga. Il primo indirizzo diventa la destinazione principale, gli altri quelle di riserva.',
+          placeholder: '(DESCRIPTION=(ADDRESS_LIST=(FAILOVER=ON)\n  (ADDRESS=(PROTOCOL=TCP)(HOST=db1.example.it)(PORT=1521))\n  (ADDRESS=(PROTOCOL=TCP)(HOST=db2.example.it)(PORT=1521)))\n  (CONNECT_DATA=(SERVICE_NAME=servizio)))',
+        });
+        if (!txt || !editor) return;
+        const r = parseTns(txt);
+        if (!r.addresses.length) return toast('Nessun indirizzo trovato', 'Controlla che il testo contenga voci (HOST=…)(PORT=…) o righe host:porta.', 'warn', 6000);
+        const [first, ...rest] = r.addresses;
+        editor.draft.remoteHost = first.host;
+        editor.draft.remotePort = first.port;
+        editor.draft.fallbacks = rest.slice(0, 5);
+        editor.serviceName = r.serviceName;
+        renderEditor();
+        $('#drawer [data-k="remoteHost"]').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return toast(`${r.addresses.length} destinazion${r.addresses.length > 1 ? 'i' : 'e'} importat${r.addresses.length > 1 ? 'e' : 'a'}`,
+          r.addresses.length > 6 ? 'Sono state mantenute le prime 6.' : r.serviceName ? `Service name: ${r.serviceName}` : '', 'success', 4000);
+      }
+      case 'copy-tns':
+        await api.copy(localDescriptor(editor.draft, editor.serviceName));
+        return toast('Stringa copiata', 'Incollala nella configurazione del DB della tua app in locale.', 'success', 3000);
       case 'test-tunnel': return runTest();
       case 'save-tunnel': return saveEditor(false);
       case 'save-connect': return saveEditor(true);
@@ -825,6 +943,8 @@
       el.classList.remove('invalid');
       const pv = $('#preview');
       if (pv) pv.innerHTML = previewHtml();
+      const tl = $('#tnsLocal');
+      if (tl) tl.textContent = localDescriptor(editor.draft, editor.serviceName);
     } else if (el.dataset.secret) {
       editor.secrets[el.dataset.secret] = el.value;
     }

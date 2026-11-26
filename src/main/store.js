@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS = {
 const SECRET_KEYS = ['password', 'passphrase', 'jumpPassword', 'jumpPassphrase'];
 const ENVIRONMENTS = ['test', 'prod', 'dev', 'other'];
 const AUTH_TYPES = ['password', 'key', 'agent'];
+const MAX_FALLBACKS = 5;
 
 function deepMerge(base, patch) {
   const out = { ...base };
@@ -71,6 +72,11 @@ function sanitizeTunnel(input) {
     localPort: port(input.localPort, null),
     remoteHost: str(input.remoteHost),
     remotePort: port(input.remotePort, null),
+    // Backup destinations tried in order when the primary one is unreachable (failover).
+    fallbacks: (Array.isArray(input.fallbacks) ? input.fallbacks : [])
+      .map((f) => ({ host: str(f && f.host), port: port(f && f.port, null) }))
+      .filter((f) => f.host || f.port)
+      .slice(0, MAX_FALLBACKS),
     autoConnect: !!input.autoConnect,
     jump: {
       enabled: !!(input.jump && input.jump.enabled),
@@ -90,6 +96,9 @@ function sanitizeTunnel(input) {
   if (!t.localPort) errors.push('Porta locale non valida (1-65535)');
   if (!t.remoteHost) errors.push('Host di destinazione obbligatorio');
   if (!t.remotePort) errors.push('Porta di destinazione non valida (1-65535)');
+  t.fallbacks.forEach((f, i) => {
+    if (!f.host || !f.port) errors.push(`Destinazione di riserva ${i + 1}: host e porta (1-65535) obbligatori`);
+  });
   if (t.authType === 'key' && !t.keyPath) errors.push('Seleziona il file della chiave privata');
   if (t.jump.enabled) {
     if (!t.jump.host) errors.push('Host del jump server obbligatorio');

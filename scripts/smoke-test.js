@@ -135,7 +135,30 @@ async function main() {
   });
   assert(refused, 'porta locale chiusa dopo la disconnessione');
 
-  // 7. host key changed → blocked
+  // 7. failover: primary destination down, backup is the DB
+  const dead = net.createServer();
+  await new Promise((r) => dead.listen(0, '127.0.0.1', r));
+  const deadPort = dead.address().port;
+  await new Promise((r) => dead.close(r));
+  const cfg3 = {
+    ...tunnelCfg, id: 't3', localPort: tunnelCfg.localPort + 1,
+    remotePort: deadPort, fallbacks: [{ host: '127.0.0.1', port: deadPort }, { host: '127.0.0.1', port: dbPort }],
+  };
+  store.getTunnel = (id) => ({ t1: tunnelCfg, t2: cfg2, t3: cfg3 }[id] || null);
+  const ft = await m.test(cfg3, secrets);
+  assert(ft.ok && ft.logs.some((l) => /Riserva 2 .* raggiungibile$/.test(l.msg)), 'test(): riporta lo stato di ogni destinazione');
+  m.connect('t3');
+  for (let i = 0; i < 50 && m.snapshot('t3').status !== 'connected'; i++) await sleep(100);
+  const rt3 = await new Promise((res, rej) => {
+    const c = net.connect(cfg3.localPort, '127.0.0.1', () => c.write('ping'));
+    c.on('data', (d) => { res(String(d)); c.end(); });
+    c.on('error', rej);
+    setTimeout(() => rej(new Error('timeout')), 5000);
+  });
+  assert(rt3 === 'DB:ping' && m.snapshot('t3').activeDest === 2, 'failover: principale e riserva 1 giù → usa la riserva 2');
+  m.disconnect('t3');
+
+  // 8. host key changed → blocked
   for (const c of ssh.conns) c.end();
   ssh.srv.close();
   hostKey = genHostKey();

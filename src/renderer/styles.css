@@ -383,6 +383,23 @@ body.mac .drawer-head { padding-top: 36px; }
 .row.c2 { grid-template-columns: 1fr 1fr; }
 .row.c3 { grid-template-columns: 2fr 1fr; }
 .row.c31 { grid-template-columns: 1fr 120px; }
+.row.c31x { grid-template-columns: 1fr 120px 34px; align-items: start; }
+.row.c31x .fb-del { margin-top: 26px; }
+.fb-del { margin-bottom: 2px; }
+.hint { font-size: 12px; color: var(--text-3); margin: -4px 0 8px; }
+.tns-box { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); border: 1px solid var(--border); }
+.tns-box b { display: block; font-size: 13px; }
+.tns-box small { color: var(--text-2); font-size: 12px; }
+.tns-box code { display: block; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); word-break: break-all; user-select: text; font-size: 11.5px; }
+.tns-box .btn { align-self: flex-start; }
+.modal-wide { width: min(640px, 94vw); }
+.textarea { width: 100%; min-height: 170px; padding: 10px 12px; margin-bottom: 16px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface); outline: 0; resize: vertical; user-select: text; font-size: 12px; }
+.textarea:focus { border-color: var(--accent-2); box-shadow: 0 0 0 3px rgba(14, 165, 233, .18); }
+.node-ico { position: relative; }
+.node-count { position: absolute; top: -6px; right: -6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 10px; background: var(--accent-3); color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+.failover { color: var(--accent-3); font-weight: 600; }
+.failover-on { color: var(--warn); font-weight: 650; display: inline-flex; align-items: center; gap: 3px; }
+.failover-on .svg-ico { width: 10px; height: 10px; }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field > span { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .field small { font-size: 11.5px; color: var(--text-3); }

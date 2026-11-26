@@ -57,6 +57,7 @@ function humanize(err, ctx = {}) {
   if (/Timed out while waiting for handshake/i.test(m)) return 'Timeout durante l\'handshake SSH';
   if (/Cannot parse privateKey|Unsupported key format/i.test(m)) return 'Chiave privata non valida o formato non supportato';
   if (/Encrypted private OpenSSH key detected, but no passphrase|bad passphrase|Bad passphrase/i.test(m)) return 'Passphrase della chiave mancante o errata';
+  if (/Channel open failure/i.test(m) && !/prohibited/i.test(m)) return `Il server SSH non riesce a connettersi a ${ctx.remote || 'la destinazione'} (porta chiusa o host irraggiungibile)`;
   if (/Connection refused/i.test(m)) return `Destinazione rifiutata: il server SSH non riesce a raggiungere ${ctx.remote || 'la destinazione'}`;
   if (/administratively prohibited/i.test(m)) return 'Port forwarding non consentito dal server SSH (AllowTcpForwarding)';
   return m;
@@ -126,6 +127,36 @@ function connectClient(connCfg, opts) {
   });
 }
 
+/** Primary destination followed by the backup ones, in failover order. */
+function destinations(t) {
+  return [{ host: t.remoteHost, port: t.remotePort }, ...(t.fallbacks || [])].filter((d) => d.host && d.port);
+}
+
+const FORWARD_TIMEOUT = 10000;
+
+/** Opens a direct-tcpip channel from the SSH server to host:port, with a timeout. */
+function forwardOut(client, srcIP, srcPort, host, port, timeout = FORWARD_TIMEOUT) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      done = true;
+      reject(new Error(`timeout dopo ${Math.round(timeout / 1000)}s`));
+    }, timeout);
+    try {
+      client.forwardOut(srcIP, srcPort, host, port, (err, stream) => {
+        if (done) { if (stream) stream.close(); return; }
+        done = true;
+        clearTimeout(timer);
+        if (err) reject(err);
+        else resolve(stream);
+      });
+    } catch (e) {
+      clearTimeout(timer);
+      reject(e);
+    }
+  });
+}
+
 /** Opens the SSH session (through the jump host when configured). */
 async function openSession(t, secrets, h) {
   let jump = null;
@@ -181,6 +212,7 @@ class Tunnel extends EventEmitter {
     this.connectedAt = null;
     this.nextRetryAt = null;
     this.retryTimer = null;
+    this.activeDest = 0;
     this.stats = { bytesIn: 0, bytesOut: 0, active: 0, total: 0 };
     this.logs = [];
   }
@@ -205,6 +237,7 @@ class Tunnel extends EventEmitter {
       connectedAt: this.connectedAt,
       nextRetryAt: this.nextRetryAt,
       attempt: this.attempt,
+      activeDest: this.activeDest,
       stats: { ...this.stats },
     };
   }
@@ -302,6 +335,7 @@ class Tunnel extends EventEmitter {
     }
     if (gen !== this.gen) return;
     this.attempt = 0;
+    this.activeDest = 0; // new session: prefer the primary destination again
     this.connectedAt = Date.now();
     this.log('success', `Tunnel attivo: ${cfg.localBindAddress}:${cfg.localPort} → ${cfg.remoteHost}:${cfg.remotePort}`);
     this.setStatus('connected');
@@ -337,22 +371,49 @@ class Tunnel extends EventEmitter {
     sock.on('close', cleanup);
     sock.on('error', () => sock.destroy());
 
-    this.client.forwardOut(sock.remoteAddress || '127.0.0.1', sock.remotePort || 0, cfg.remoteHost, cfg.remotePort, (err, stream) => {
-      if (err) {
-        this.log('error', humanize(err, { remote: `${cfg.remoteHost}:${cfg.remotePort}` }));
-        return sock.destroy();
+    this._openDestination(cfg, gen, sock.remoteAddress || '127.0.0.1', sock.remotePort || 0, () => closed)
+      .then((stream) => {
+        if (!stream) return sock.destroy();
+        if (closed || gen !== this.gen) {
+          stream.close();
+          return sock.destroy();
+        }
+        stream.on('data', (d) => { this.stats.bytesIn += d.length; });
+        sock.on('data', (d) => { this.stats.bytesOut += d.length; });
+        stream.on('close', () => sock.destroy());
+        stream.on('error', () => sock.destroy());
+        sock.on('close', () => stream.close());
+        sock.pipe(stream).pipe(sock);
+      });
+  }
+
+  /**
+   * Failover: tries the destination that worked last, then the others in
+   * configured order. Resolves with the channel, or null if none is reachable.
+   */
+  async _openDestination(cfg, gen, srcIP, srcPort, isClosed) {
+    const dests = destinations(cfg);
+    const start = this.activeDest < dests.length ? this.activeDest : 0;
+    const order = [start, ...dests.map((_, i) => i).filter((i) => i !== start)];
+    for (const i of order) {
+      if (gen !== this.gen || !this.client || isClosed()) return null;
+      const d = dests[i];
+      try {
+        const stream = await forwardOut(this.client, srcIP, srcPort, d.host, d.port);
+        if (i !== this.activeDest) {
+          const prev = dests[this.activeDest];
+          this.activeDest = i;
+          if (prev) this.log('warn', `Failover: ${prev.host}:${prev.port} non raggiungibile, uso ${d.host}:${d.port}`);
+          this.emit('failover', i);
+        }
+        return stream;
+      } catch (err) {
+        if (gen !== this.gen) return null;
+        this.log('error', humanize(err, { remote: `${d.host}:${d.port}` }));
       }
-      if (closed || gen !== this.gen) {
-        stream.close();
-        return sock.destroy();
-      }
-      stream.on('data', (d) => { this.stats.bytesIn += d.length; });
-      sock.on('data', (d) => { this.stats.bytesOut += d.length; });
-      stream.on('close', () => sock.destroy());
-      stream.on('error', () => sock.destroy());
-      sock.on('close', () => stream.close());
-      sock.pipe(stream).pipe(sock);
-    });
+    }
+    if (dests.length > 1) this.log('error', 'Nessuna destinazione raggiungibile');
+    return null;
   }
 
   _teardown() {
@@ -436,6 +497,7 @@ class TunnelManager extends EventEmitter {
       t = new Tunnel(this, id);
       t.on('status', (status, prev, error) => this.emit('status', { id, status, prev, error }));
       t.on('log', (entry) => this.emit('log', { id, entry }));
+      t.on('failover', (index) => this.emit('failover', { id, index }));
       this.tunnels.set(id, t);
     }
     return t;
@@ -499,16 +561,24 @@ class TunnelManager extends EventEmitter {
       log('info', `Connessione a ${cfg.username}@${cfg.sshHost}:${cfg.sshPort}…`);
       session = await openSession(cfg, secrets, { verifyHost: this.verifyHost, keepalive: 10, log });
       log('success', 'Autenticazione SSH riuscita');
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Timeout verso ${cfg.remoteHost}:${cfg.remotePort}`)), 10000);
-        session.client.forwardOut('127.0.0.1', 0, cfg.remoteHost, cfg.remotePort, (e, stream) => {
-          clearTimeout(timer);
-          if (e) return reject(new Error(`Il server SSH non raggiunge ${cfg.remoteHost}:${cfg.remotePort} (${e.message})`));
+      const dests = destinations(cfg);
+      const results = await Promise.all(dests.map(async (d, i) => {
+        try {
+          const stream = await forwardOut(session.client, '127.0.0.1', 0, d.host, d.port);
           stream.close();
-          resolve();
-        });
-      });
-      log('success', `Destinazione ${cfg.remoteHost}:${cfg.remotePort} raggiungibile`);
+          return { d, i, ok: true };
+        } catch (e) {
+          return { d, i, ok: false, err: e };
+        }
+      }));
+      for (const r of results) {
+        const label = dests.length > 1 ? (r.i === 0 ? 'Principale' : `Riserva ${r.i}`) + ' ' : 'Destinazione ';
+        if (r.ok) log('success', `${label}${r.d.host}:${r.d.port} raggiungibile`);
+        else log(r.i === 0 || dests.length === 1 ? 'error' : 'warn', `${label}${r.d.host}:${r.d.port} non raggiungibile (${r.err.message})`);
+      }
+      const okCount = results.filter((r) => r.ok).length;
+      if (!okCount) throw new Error('Il server SSH non raggiunge nessuna destinazione');
+      if (okCount < dests.length) log('warn', `${okCount}/${dests.length} destinazioni raggiungibili: il failover funzionerà solo su quelle attive`);
       return { ok: true, ms: Date.now() - started, logs };
     } catch (e) {
       log('error', humanize(e, { host: cfg.sshHost, port: cfg.sshPort }));
@@ -522,4 +592,4 @@ class TunnelManager extends EventEmitter {
   }
 }
 
-module.exports = { TunnelManager, humanize, fingerprint };
+module.exports = { TunnelManager, humanize, fingerprint, destinations };

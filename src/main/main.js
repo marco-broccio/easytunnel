@@ -291,6 +291,18 @@ function bootstrap() {
   manager = new TunnelManager(store);
   manager.on('status', onStatus);
   manager.on('log', (p) => send('tunnel:log', p));
+  manager.on('failover', ({ id, index }) => {
+    send('tunnel:state', manager.snapshot(id));
+    const cfg = store.getTunnel(id);
+    if (!cfg || quitting) return;
+    const d = index === 0 ? { host: cfg.remoteHost, port: cfg.remotePort } : cfg.fallbacks[index - 1];
+    if (!d) return;
+    const n = store.getSettings().notifications;
+    const title = `⚠️ ${cfg.name}: failover`;
+    const body = index === 0 ? `Tornato alla destinazione principale ${d.host}:${d.port}` : `Destinazione principale non raggiungibile, ora uso ${d.host}:${d.port}`;
+    if (n.enabled && n.onError) notify(title, body, false, 'warn');
+    else send('toast', { title: `${cfg.name}: failover`, body, kind: 'warn' });
+  });
 
   const settings = store.getSettings();
   nativeTheme.themeSource = settings.theme || 'system';

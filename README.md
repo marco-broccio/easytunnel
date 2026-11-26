@@ -14,6 +14,10 @@ di raggiungere DB e servizi (es. Oracle esterni) che altrimenti sarebbero raggiu
 - **Gestione tunnel**: crea, modifica, duplica, elimina; ambienti (Test / Produzione / Sviluppo / Altro), ricerca e filtri.
 - **Autenticazione**: chiave SSH (con passphrase), password (anche keyboard-interactive) o SSH agent.
 - **Jump host / bastion** opzionale (equivalente a `ssh -J`).
+- **Destinazioni di riserva (failover)**: fino a 5 host alternativi per tunnel. Ogni connessione prova la destinazione
+  in uso e, se non risponde, le altre nell'ordine; il client usa sempre lo stesso indirizzo locale.
+  Con **Incolla stringa Oracle (TNS)** si importa direttamente un descrittore `ADDRESS_LIST` (es. i CMAN CINECA) e l'app
+  genera la stringa di connessione locale da usare nella propria applicazione.
 - **Test connessione** prima di salvare: verifica autenticazione e raggiungibilità della destinazione dal server.
 - **Stato in tempo reale**: connesso, in connessione, riconnessione (con countdown), errore; uptime, connessioni e traffico.
 - **Notifiche di sistema** su connessione, disconnessione/caduta ed errori (configurabili, toast in-app se la finestra è in primo piano).
