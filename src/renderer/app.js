@@ -626,7 +626,7 @@
             ${input(`fallbacks.${i}.port`, { label: 'Porta', type: 'number' })}
             <button type="button" class="icon-btn fb-del" data-action="fb-remove" data-i="${i}" title="Rimuovi">${icon('trash')}</button>
           </div>`).join('')}
-          ${d.fallbacks.length ? '<p class="hint">Failover: ogni connessione usa la destinazione principale; se non risponde prova le riserve nell\'ordine. Il tuo client usa sempre lo stesso indirizzo locale.</p>' : ''}
+          ${d.fallbacks.length ? '<p class="hint">Failover: se la destinazione in uso non risponde entro 4 secondi passa alla successiva e continua a usarla (anche dopo una riconnessione); ogni 5 minuti ricontrolla la principale e ci torna appena risponde. Il tuo client usa sempre lo stesso indirizzo locale.</p>' : ''}
           <div class="btn-row" style="padding:2px 0 0">
             <button type="button" class="btn btn-ghost btn-sm" data-action="fb-add" ${d.fallbacks.length >= 5 ? 'disabled' : ''}>${icon('plus')}Aggiungi destinazione di riserva</button>
             <button type="button" class="btn btn-ghost btn-sm" data-action="paste-tns">${icon('database')}Incolla stringa Oracle (TNS)</button>

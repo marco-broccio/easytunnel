@@ -42,6 +42,7 @@ function startSsh(port, key) {
     });
     client.on('ready', () => {
       client.on('tcpip', (accept, reject, info) => {
+        if (info.destIP === 'blackhole.test') return; // never answers (like a filtered host)
         const sock = net.connect(info.destPort, info.destIP, () => {
           const ch = accept();
           sock.pipe(ch).pipe(sock);
@@ -158,7 +159,36 @@ async function main() {
   assert(rt3 === 'DB:ping' && m.snapshot('t3').activeDest === 2, 'failover: principale e riserva 1 giù → usa la riserva 2');
   m.disconnect('t3');
 
-  // 8. host key changed → blocked
+  // 8. primary silently unreachable: failover must happen well before a 10s client timeout,
+  //    the backup must stay in use after a reconnect, and the primary is re-checked in background
+  const cfg4 = {
+    ...tunnelCfg, id: 't4', localPort: tunnelCfg.localPort + 2,
+    remoteHost: 'blackhole.test', remotePort: 1, fallbacks: [{ host: '127.0.0.1', port: dbPort }],
+  };
+  store.getTunnel = (id) => ({ t1: tunnelCfg, t2: cfg2, t3: cfg3, t4: cfg4 }[id] || null);
+  m.connect('t4');
+  for (let i = 0; i < 50 && m.snapshot('t4').status !== 'connected'; i++) await sleep(100);
+  const rt = (port, ms) => new Promise((res, rej) => {
+    const started = Date.now();
+    const c = net.connect(port, '127.0.0.1', () => c.write('ping'));
+    c.on('data', (d) => { res({ data: String(d), ms: Date.now() - started }); c.end(); });
+    c.on('error', rej);
+    setTimeout(() => rej(new Error('timeout')), ms);
+  });
+  const first = await rt(cfg4.localPort, 9000);
+  assert(first.data === 'DB:ping' && first.ms < 6000, `primaria muta → riserva in ${first.ms} ms (< 6s)`);
+  m.get('t4').restart();
+  for (let i = 0; i < 50 && m.snapshot('t4').status !== 'connected'; i++) await sleep(100);
+  const second = await rt(cfg4.localPort, 3000);
+  assert(second.data === 'DB:ping' && second.ms < 1000 && m.snapshot('t4').activeDest === 1, `dopo la riconnessione usa subito la riserva (${second.ms} ms)`);
+  m.primaryRetryMs = 300;
+  m.get('t4')._schedulePrimaryCheck(cfg4, m.get('t4').gen);
+  cfg4.remoteHost = '127.0.0.1'; cfg4.remotePort = dbPort; // primary comes back
+  for (let i = 0; i < 30 && m.snapshot('t4').activeDest !== 0; i++) await sleep(100);
+  assert(m.snapshot('t4').activeDest === 0, 'primaria tornata raggiungibile → ripristinata in background');
+  m.disconnect('t4');
+
+  // 9. host key changed → blocked
   for (const c of ssh.conns) c.end();
   ssh.srv.close();
   hostKey = genHostKey();

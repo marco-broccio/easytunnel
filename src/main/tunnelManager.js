@@ -133,6 +133,12 @@ function destinations(t) {
 }
 
 const FORWARD_TIMEOUT = 10000;
+// With backup destinations, don't wait the full timeout on a destination that
+// is not answering: clients (e.g. Oracle with a 10s connect timeout) would give
+// up before the failover happens. The last remaining candidate still gets the full timeout.
+const FAILOVER_TIMEOUT = 4000;
+// While a backup is in use, check the primary in background this often.
+const PRIMARY_RETRY_MS = 5 * 60 * 1000;
 
 /** Opens a direct-tcpip channel from the SSH server to host:port, with a timeout. */
 function forwardOut(client, srcIP, srcPort, host, port, timeout = FORWARD_TIMEOUT) {
@@ -213,6 +219,7 @@ class Tunnel extends EventEmitter {
     this.nextRetryAt = null;
     this.retryTimer = null;
     this.activeDest = 0;
+    this.primaryTimer = null;
     this.stats = { bytesIn: 0, bytesOut: 0, active: 0, total: 0 };
     this.logs = [];
   }
@@ -335,10 +342,15 @@ class Tunnel extends EventEmitter {
     }
     if (gen !== this.gen) return;
     this.attempt = 0;
-    this.activeDest = 0; // new session: prefer the primary destination again
     this.connectedAt = Date.now();
-    this.log('success', `Tunnel attivo: ${cfg.localBindAddress}:${cfg.localPort} → ${cfg.remoteHost}:${cfg.remotePort}`);
+    // activeDest is kept across reconnections: a backup that worked keeps being
+    // used until the background check finds the primary reachable again.
+    const dests = destinations(cfg);
+    if (this.activeDest >= dests.length) this.activeDest = 0;
+    const d = dests[this.activeDest] || { host: cfg.remoteHost, port: cfg.remotePort };
+    this.log('success', `Tunnel attivo: ${cfg.localBindAddress}:${cfg.localPort} → ${d.host}:${d.port}${this.activeDest ? ` (riserva ${this.activeDest})` : ''}`);
     this.setStatus('connected');
+    this._schedulePrimaryCheck(cfg, gen);
   }
 
   _listen(cfg, gen) {
@@ -395,16 +407,18 @@ class Tunnel extends EventEmitter {
     const dests = destinations(cfg);
     const start = this.activeDest < dests.length ? this.activeDest : 0;
     const order = [start, ...dests.map((_, i) => i).filter((i) => i !== start)];
-    for (const i of order) {
+    for (const [n, i] of order.entries()) {
       if (gen !== this.gen || !this.client || isClosed()) return null;
       const d = dests[i];
+      const isLast = n === order.length - 1;
       try {
-        const stream = await forwardOut(this.client, srcIP, srcPort, d.host, d.port);
+        const stream = await forwardOut(this.client, srcIP, srcPort, d.host, d.port, isLast ? FORWARD_TIMEOUT : FAILOVER_TIMEOUT);
         if (i !== this.activeDest) {
           const prev = dests[this.activeDest];
           this.activeDest = i;
           if (prev) this.log('warn', `Failover: ${prev.host}:${prev.port} non raggiungibile, uso ${d.host}:${d.port}`);
           this.emit('failover', i);
+          this._schedulePrimaryCheck(cfg, gen);
         }
         return stream;
       } catch (err) {
@@ -416,8 +430,32 @@ class Tunnel extends EventEmitter {
     return null;
   }
 
+  /** While a backup is in use, periodically probe the primary and switch back when it answers. */
+  _schedulePrimaryCheck(cfg, gen) {
+    clearTimeout(this.primaryTimer);
+    this.primaryTimer = null;
+    if (this.activeDest === 0 || gen !== this.gen) return;
+    this.primaryTimer = setTimeout(async () => {
+      this.primaryTimer = null;
+      if (gen !== this.gen || !this.client || this.activeDest === 0) return;
+      const p = destinations(cfg)[0];
+      try {
+        const stream = await forwardOut(this.client, '127.0.0.1', 0, p.host, p.port, FAILOVER_TIMEOUT);
+        stream.close();
+        if (gen !== this.gen) return;
+        this.activeDest = 0;
+        this.log('success', `Destinazione principale ${p.host}:${p.port} di nuovo raggiungibile: torno a usarla`);
+        this.emit('failover', 0);
+      } catch {
+        if (gen === this.gen) this._schedulePrimaryCheck(cfg, gen);
+      }
+    }, this.m.primaryRetryMs || PRIMARY_RETRY_MS);
+  }
+
   _teardown() {
     this.gen++;
+    clearTimeout(this.primaryTimer);
+    this.primaryTimer = null;
     for (const s of this.sockets) s.destroy();
     this.sockets.clear();
     this.stats.active = 0;
@@ -526,6 +564,7 @@ class TunnelManager extends EventEmitter {
   /** Called after a tunnel config was edited: reconnect it with the new values if active. */
   configChanged(id) {
     const t = this.tunnels.get(id);
+    if (t) t.activeDest = 0; // destinations may have changed
     if (t && t.wanted) {
       t.log('info', 'Configurazione aggiornata: riconnessione…');
       t.restart();

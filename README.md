@@ -34,8 +34,10 @@ Su Windows e con l'AppImage gli aggiornamenti si installano da soli; su macOS e 
 - **Gestione tunnel**: crea, modifica, duplica, elimina; ambienti (Test / Produzione / Sviluppo / Altro), ricerca e filtri.
 - **Autenticazione**: chiave SSH (con passphrase), password (anche keyboard-interactive) o SSH agent.
 - **Jump host / bastion** opzionale (equivalente a `ssh -J`).
-- **Destinazioni di riserva (failover)**: fino a 5 host alternativi per tunnel. Ogni connessione prova la destinazione
-  in uso e, se non risponde, le altre nell'ordine; il client usa sempre lo stesso indirizzo locale.
+- **Destinazioni di riserva (failover)**: fino a 5 host alternativi per tunnel. Se la destinazione in uso non risponde
+  entro 4 secondi si passa alla successiva (prima del timeout tipico dei client, es. Oracle a 10 s); la riserva resta in
+  uso anche dopo una riconnessione e la principale viene ricontrollata in background ogni 5 minuti.
+  Il client usa sempre lo stesso indirizzo locale.
   Con **Incolla stringa Oracle (TNS)** si importa direttamente un descrittore `ADDRESS_LIST` (es. i CMAN CINECA) e l'app
   genera la stringa di connessione locale da usare nella propria applicazione.
 - **Test connessione** prima di salvare: verifica autenticazione e raggiungibilità della destinazione dal server.
