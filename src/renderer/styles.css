@@ -105,7 +105,8 @@ body.mac .sidebar { padding-top: 46px; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 4px 8px 22px; }
 .brand-logo { width: 38px; height: 38px; filter: drop-shadow(0 6px 14px rgba(14, 165, 233, 0.35)); }
 .brand-name { font-weight: 750; font-size: 16px; letter-spacing: -0.01em; }
-.brand-sub { font-size: 11.5px; color: var(--text-3); }
+.brand-sub { font-size: 11.5px; color: var(--text-3); display: flex; align-items: center; gap: 6px; }
+.version { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; background: var(--surface-3); color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 .nav { display: flex; flex-direction: column; gap: 3px; }
 .nav-item {
@@ -140,6 +141,18 @@ body.mac .sidebar { padding-top: 46px; }
 .summary-ring span { position: relative; }
 .summary-title { font-weight: 650; font-size: 13px; }
 .summary-sub { font-size: 12px; color: var(--text-3); }
+.update-banner {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; border-radius: var(--radius);
+  background: linear-gradient(135deg, rgba(16, 185, 129, .16), rgba(99, 102, 241, .16));
+  border: 1px solid var(--border-strong); font-size: 12.5px;
+}
+.update-banner b { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.update-banner .svg-ico { width: 14px; height: 14px; }
+.update-banner small { color: var(--text-2); }
+.update-banner .btn { width: 100%; }
+.progress { height: 4px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--accent-grad); transition: width .3s; }
 .summary-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
 .main { position: relative; overflow-y: auto; overflow-x: hidden; }

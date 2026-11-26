@@ -1,5 +1,5 @@
 'use strict';
-const { Tray, Menu, nativeImage } = require('electron');
+const { app, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 
 const STATUS_LABEL = {
@@ -61,7 +61,7 @@ class TrayController {
     const c = this.manager.counts();
     const state = c.error ? 'error' : c.pending ? 'warn' : c.connected ? 'active' : 'idle';
     this.tray.setImage(this._img(state));
-    this.tray.setToolTip(`EasyTunnel — ${c.connected}/${c.total} tunnel attivi`);
+    this.tray.setToolTip(`EasyTunnel v${app.getVersion()} — ${c.connected}/${c.total} tunnel attivi`);
 
     const tunnelItems = this.store.listTunnels().map((cfg) => {
       const snap = this.manager.snapshot(cfg.id);
@@ -75,7 +75,7 @@ class TrayController {
     });
 
     const menu = Menu.buildFromTemplate([
-      { label: `EasyTunnel — ${c.connected}/${c.total} attivi`, enabled: false },
+      { label: `EasyTunnel v${app.getVersion()} — ${c.connected}/${c.total} attivi`, enabled: false },
       { type: 'separator' },
       ...(tunnelItems.length ? tunnelItems : [{ label: 'Nessun tunnel configurato', enabled: false }]),
       { type: 'separator' },

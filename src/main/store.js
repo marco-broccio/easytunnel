@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
   keepaliveInterval: 15, // seconds
   reconnectOnResume: true,
   theme: 'system', // system | dark | light
+  autoUpdate: true,
   notifications: {
     enabled: true,
     onConnect: true,

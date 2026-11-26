@@ -9,6 +9,7 @@ const { Store, sanitizeTunnel } = require('./store');
 const { TunnelManager } = require('./tunnelManager');
 const { TrayController } = require('./tray');
 const autostart = require('./autostart');
+const { Updater } = require('./updater');
 
 const APP_ID = 'com.easytunnel.app';
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
@@ -18,6 +19,7 @@ let win = null;
 let store = null;
 let manager = null;
 let tray = null;
+let updater = null;
 let quitting = false;
 let hiddenHintShown = false;
 
@@ -40,7 +42,7 @@ function createWindow(show) {
     minWidth: 940,
     minHeight: 620,
     show: false,
-    title: 'EasyTunnel',
+    title: `EasyTunnel v${app.getVersion()}`,
     icon: path.join(ASSETS, 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0f1c' : '#f5f7fb',
     autoHideMenuBar: true,
@@ -281,6 +283,11 @@ function registerIpc() {
     return { imported, errors };
   });
 
+  ipcMain.handle('update:status', () => updater.state);
+  ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:install', () => updater.install());
+  ipcMain.handle('update:download', () => updater.openDownload());
+
   ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text)); return true; });
   ipcMain.handle('shell:openData', () => shell.openPath(store.dir));
 }
@@ -320,6 +327,7 @@ function bootstrap() {
     ]));
   }
 
+  updater = new Updater({ store, send, notify: (title, body) => notify(title, body, false, 'info') });
   registerIpc();
 
   tray = new TrayController({
@@ -337,6 +345,7 @@ function bootstrap() {
   if (startHidden && process.platform === 'darwin' && app.dock) app.dock.hide();
 
   if (settings.autoConnectOnStartup) manager.autoConnect();
+  updater.init();
 
   powerMonitor.on('resume', () => {
     if (store.getSettings().reconnectOnResume) setTimeout(() => manager.restartWanted(), 3000);

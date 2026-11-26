@@ -24,6 +24,7 @@
     q: '',
     activity: [],
     drawer: null, // { type: 'edit' | 'logs', id }
+    update: null,
   };
 
   // ------------------------------------------------------------ utils
@@ -368,6 +369,45 @@
         if (st) st.textContent = statusText(snap(state.drawer.id));
       }
     });
+  }
+
+  // ------------------------------------------------------------ updates
+  function updateStatusText(u) {
+    if (!u) return '';
+    switch (u.state) {
+      case 'unsupported': return 'Disponibile solo nella versione installata (non in sviluppo).';
+      case 'checking': return 'Controllo in corso…';
+      case 'none': return `Hai l'ultima versione (v${u.current}).`;
+      case 'available': return `Nuova versione v${u.version} disponibile.`;
+      case 'downloading': return `Download di v${u.version}: ${u.percent}%`;
+      case 'downloaded': return `v${u.version} scaricata: riavvia per installarla.`;
+      case 'error': return `Controllo non riuscito: ${u.error}`;
+      default: return `Versione installata: v${u.current}.`;
+    }
+  }
+
+  function renderUpdate() {
+    const u = state.update;
+    const el = $('#updateBanner');
+    if (u && ['available', 'downloading', 'downloaded'].includes(u.state)) {
+      el.hidden = false;
+      if (u.state === 'downloading') {
+        el.innerHTML = `<b>${icon('download')}Aggiornamento v${esc(u.version)}</b>
+          <div class="progress"><i style="width:${u.percent}%"></i></div><small>Download in corso… ${u.percent}%</small>`;
+      } else if (u.state === 'downloaded') {
+        el.innerHTML = `<b>${icon('rocket')}v${esc(u.version)} pronta</b><small>I tunnel attivi verranno chiusi e riaperti.</small>
+          <button class="btn btn-primary btn-sm" data-action="update-install">${icon('refresh')}Riavvia e aggiorna</button>`;
+      } else {
+        el.innerHTML = `<b>${icon('rocket')}Nuova versione v${esc(u.version)}</b><small>Scarica il nuovo installer e sostituisci l'app.</small>
+          <button class="btn btn-primary btn-sm" data-action="update-download">${icon('download')}Scarica</button>`;
+      }
+    } else {
+      el.hidden = true;
+    }
+    const st = $('#updateStatus');
+    if (st) st.textContent = updateStatusText(u);
+    const ib = $('#settingsInstall');
+    if (ib) ib.hidden = !(u && u.state === 'downloaded');
   }
 
   // ------------------------------------------------------------ views
@@ -741,6 +781,17 @@
       </div>
 
       <div class="card scard">
+        <div class="scard-head"><div class="scard-ico">${icon('download')}</div><h2>Aggiornamenti</h2></div>
+        ${sw('autoUpdate', 'Controlla automaticamente', 'All\'avvio e ogni 6 ore cerca una nuova versione su GitHub.')}
+        <p class="muted" style="font-size:12.5px" id="updateStatus">${esc(updateStatusText(state.update))}</p>
+        <div class="btn-row">
+          <button class="btn btn-ghost btn-sm" data-action="update-check" ${state.update && state.update.state === 'unsupported' ? 'disabled' : ''}>${icon('refresh')}Controlla ora</button>
+          <button class="btn btn-primary btn-sm" id="settingsInstall" data-action="update-install" ${state.update && state.update.state === 'downloaded' ? '' : 'hidden'}>${icon('rocket')}Riavvia e aggiorna</button>
+          <button class="btn btn-ghost btn-sm" data-action="update-download">${icon('download')}Pagina download</button>
+        </div>
+      </div>
+
+      <div class="card scard">
         <div class="scard-head"><div class="scard-ico blue">${icon('folder')}</div><h2>Dati</h2></div>
         <p class="muted" style="font-size:12.5px">Esporta le definizioni dei tunnel per condividerle col team (senza credenziali) o importale su un altro computer.</p>
         <div class="btn-row">
@@ -926,6 +977,17 @@
         } catch (err) { toast('Importazione fallita', cleanErr(err), 'error'); }
         return;
       case 'open-data': return api.openDataDir();
+      case 'update-check':
+        state.update = { ...(state.update || {}), state: 'checking' };
+        renderUpdate();
+        state.update = await api.checkUpdates();
+        return renderUpdate();
+      case 'update-install': {
+        const ok = await confirmDialog({ title: 'Riavviare per aggiornare?', text: 'EasyTunnel si chiuderà (i tunnel attivi verranno interrotti), installerà la nuova versione e si riaprirà.', ok: 'Riavvia e aggiorna' });
+        if (ok) await api.installUpdate();
+        return;
+      }
+      case 'update-download': return api.downloadUpdate();
       default:
     }
   });
@@ -989,6 +1051,8 @@
     window.hydrateIcons();
     [state.info, state.settings] = await Promise.all([api.info(), api.getSettings()]);
     if (state.info.platform === 'darwin') document.body.classList.add('mac');
+    $('#appVersion').textContent = `v${state.info.version}`;
+    document.title = `EasyTunnel v${state.info.version}`;
     applyTheme();
     await reload();
 
@@ -1018,6 +1082,9 @@
     });
     api.on('toast', (t) => { if (document.hasFocus()) toast(t.title, t.body, t.kind); });
     api.on('navigate', (v) => setView(v));
+    api.on('update:state', (u) => { state.update = u; renderUpdate(); });
+    state.update = await api.updateStatus();
+    renderUpdate();
 
     setInterval(tick, 1000);
   }

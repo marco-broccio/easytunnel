@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Gestione semplice e sicura dei tunnel SSH verso DB e servizi raggiungibili solo dai server di Test/Produzione",
   "main": "src/main/main.js",
-  "author": "EasyTunnel",
+  "author": "Marco Broccio",
   "license": "MIT",
   "private": true,
   "scripts": {
@@ -19,6 +19,7 @@
     "test": "node scripts/smoke-test.js"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "ssh2": "^1.17.0"
   },
   "devDependencies": {
@@ -32,7 +33,11 @@
     "files": [
       "src/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/cpu-features/**",
+      "!node_modules/ssh2/lib/protocol/crypto/build/**",
+      "!node_modules/ssh2/util/**",
+      "!node_modules/**/*.{md,map,ts}"
     ],
     "directories": {
       "output": "dist"
@@ -41,30 +46,87 @@
       "category": "public.app-category.developer-tools",
       "icon": "assets/icon.png",
       "target": [
-        "dmg",
-        "zip"
-      ]
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "EasyTunnel-mac.${ext}"
     },
     "win": {
       "icon": "assets/icon-256.png",
       "target": [
-        "nsis",
-        "portable"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "EasyTunnel-Setup.${ext}",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "EasyTunnel",
+      "deleteAppDataOnUninstall": false
     },
     "linux": {
       "icon": "assets/icon.png",
       "category": "Development",
-      "maintainer": "EasyTunnel",
+      "maintainer": "Marco Broccio",
+      "synopsis": "Gestione tunnel SSH",
       "target": [
-        "AppImage"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "syncDesktopName": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "marco-broccio",
+        "repo": "easytunnel",
+        "releaseType": "release"
+      }
+    ],
+    "dmg": {
+      "artifactName": "EasyTunnel-mac.dmg"
+    },
+    "appImage": {
+      "artifactName": "EasyTunnel.AppImage"
+    },
+    "deb": {
+      "artifactName": "EasyTunnel.deb"
     }
   },
-  "desktopName": "easytunnel.desktop"
+  "desktopName": "easytunnel.desktop",
+  "homepage": "https://github.com/marco-broccio/easytunnel",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marco-broccio/easytunnel.git"
+  }
 }

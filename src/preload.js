@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
-const EVENTS = ['tunnel:state', 'tunnel:log', 'toast', 'navigate'];
+const EVENTS = ['tunnel:state', 'tunnel:log', 'toast', 'navigate', 'update:state'];
 
 contextBridge.exposeInMainWorld('api', {
   info: () => invoke('app:info'),
@@ -26,6 +26,11 @@ contextBridge.exposeInMainWorld('api', {
 
   knownHosts: () => invoke('knownHosts:list'),
   forgetHost: (key) => invoke('knownHosts:forget', key),
+
+  updateStatus: () => invoke('update:status'),
+  checkUpdates: () => invoke('update:check'),
+  installUpdate: () => invoke('update:install'),
+  downloadUpdate: () => invoke('update:download'),
 
   pickKey: () => invoke('dialog:pickKey'),
   exportConfig: () => invoke('config:export'),
