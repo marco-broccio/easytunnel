@@ -27,7 +27,7 @@ di raggiungere DB e servizi (es. Oracle esterni) che altrimenti sarebbero raggiu
 - **Ubuntu**: doppio clic sul `.deb`, oppure `sudo apt install ./EasyTunnel.deb`.
 - **AppImage**: rendila eseguibile (tasto destro → Proprietà → *Consenti l'esecuzione*); su Ubuntu 22.04+ serve `sudo apt install libfuse2t64`.
 
-Su Windows e con l'AppImage gli aggiornamenti si installano da soli; su macOS e con il `.deb` l'app avvisa e apre la pagina di download.
+Su Windows, Ubuntu (`.deb`, chiede la password del computer) e con l'AppImage gli aggiornamenti si scaricano da soli e si installano con *Riavvia e aggiorna*; su macOS l'app avvisa e apre la pagina di download.
 
 ## Funzionalità
 

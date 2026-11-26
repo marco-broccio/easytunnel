@@ -18,5 +18,5 @@ L'app non è firmata con un certificato a pagamento, quindi il sistema chiede un
 
 ### Aggiornamenti
 
-- **Windows e AppImage**: l'app scarica da sola le nuove versioni e propone *Riavvia e aggiorna*.
-- **macOS e .deb**: l'app avvisa quando esce una nuova versione; clicca *Scarica* e reinstalla. Tunnel e impostazioni vengono mantenuti.
+- **Windows, Ubuntu/Debian (.deb) e AppImage**: l'app scarica da sola le nuove versioni e propone *Riavvia e aggiorna* (con il `.deb` il sistema chiede la password del computer).
+- **macOS**: l'app avvisa quando esce una nuova versione; clicca *Scarica* e reinstalla. Tunnel e impostazioni vengono mantenuti.

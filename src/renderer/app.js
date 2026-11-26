@@ -380,7 +380,7 @@
       case 'none': return `Hai l'ultima versione (v${u.current}).`;
       case 'available': return `Nuova versione v${u.version} disponibile.`;
       case 'downloading': return `Download di v${u.version}: ${u.percent}%`;
-      case 'downloaded': return `v${u.version} scaricata: riavvia per installarla.`;
+      case 'downloaded': return u.error ? u.error : `v${u.version} scaricata: riavvia per installarla.`;
       case 'error': return `Controllo non riuscito: ${u.error}`;
       default: return `Versione installata: v${u.current}.`;
     }
@@ -395,7 +395,7 @@
         el.innerHTML = `<b>${icon('download')}Aggiornamento v${esc(u.version)}</b>
           <div class="progress"><i style="width:${u.percent}%"></i></div><small>Download in corso… ${u.percent}%</small>`;
       } else if (u.state === 'downloaded') {
-        el.innerHTML = `<b>${icon('rocket')}v${esc(u.version)} pronta</b><small>I tunnel attivi verranno chiusi e riaperti.</small>
+        el.innerHTML = `<b>${icon('rocket')}v${esc(u.version)} pronta</b><small>I tunnel attivi verranno chiusi e riaperti.${u.needsAuth ? ' Verrà chiesta la password del computer.' : ''}</small>
           <button class="btn btn-primary btn-sm" data-action="update-install">${icon('refresh')}Riavvia e aggiorna</button>`;
       } else {
         el.innerHTML = `<b>${icon('rocket')}Nuova versione v${esc(u.version)}</b><small>Scarica il nuovo installer e sostituisci l'app.</small>
@@ -983,7 +983,7 @@
         state.update = await api.checkUpdates();
         return renderUpdate();
       case 'update-install': {
-        const ok = await confirmDialog({ title: 'Riavviare per aggiornare?', text: 'EasyTunnel si chiuderà (i tunnel attivi verranno interrotti), installerà la nuova versione e si riaprirà.', ok: 'Riavvia e aggiorna' });
+        const ok = await confirmDialog({ title: 'Riavviare per aggiornare?', text: 'EasyTunnel si chiuderà (i tunnel attivi verranno interrotti), installerà la nuova versione e si riaprirà.' + (state.update && state.update.needsAuth ? ' Il sistema ti chiederà la password del computer per installare il pacchetto.' : ''), ok: 'Riavvia e aggiorna' });
         if (ok) await api.installUpdate();
         return;
       }
