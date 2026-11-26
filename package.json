@@ -1,7 +1,7 @@
 {
   "name": "easytunnel",
   "productName": "EasyTunnel",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Gestione semplice e sicura dei tunnel SSH verso DB e servizi raggiungibili solo dai server di Test/Produzione",
   "main": "src/main/main.js",
   "author": "Marco Broccio",
