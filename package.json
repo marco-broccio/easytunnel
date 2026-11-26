@@ -1,0 +1,70 @@
+{
+  "name": "easytunnel",
+  "productName": "EasyTunnel",
+  "version": "1.0.0",
+  "description": "Gestione semplice e sicura dei tunnel SSH verso DB e servizi raggiungibili solo dai server di Test/Produzione",
+  "main": "src/main/main.js",
+  "author": "EasyTunnel",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "icons": "node scripts/gen-icons.js",
+    "check": "node --check src/main/main.js && node --check src/main/tunnelManager.js && node --check src/main/store.js && node --check src/main/tray.js && node --check src/main/autostart.js && node --check src/preload.js && node --check src/renderer/app.js",
+    "dist": "electron-builder",
+    "dist:linux": "electron-builder --linux",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "test": "node scripts/smoke-test.js"
+  },
+  "dependencies": {
+    "ssh2": "^1.17.0"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.easytunnel.app",
+    "productName": "EasyTunnel",
+    "npmRebuild": false,
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "assets/icon.png",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "icon": "assets/icon-256.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "category": "Development",
+      "maintainer": "EasyTunnel",
+      "target": [
+        "AppImage"
+      ],
+      "syncDesktopName": true
+    }
+  },
+  "desktopName": "easytunnel.desktop"
+}

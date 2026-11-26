@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="it" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EasyTunnel</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="drag-region"></div>
+      <div class="brand">
+        <img src="../../assets/icon-256.png" alt="" class="brand-logo" />
+        <div>
+          <div class="brand-name">EasyTunnel</div>
+          <div class="brand-sub">SSH Tunnel Manager</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-view="tunnels">
+          <span class="ico" data-icon="tunnel"></span><span>Tunnel</span><span class="nav-badge" id="navCount">0</span>
+        </button>
+        <button class="nav-item" data-view="activity">
+          <span class="ico" data-icon="activity"></span><span>Attività</span><span class="nav-dot" id="activityDot" hidden></span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span class="ico" data-icon="settings"></span><span>Impostazioni</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="summary" id="summary">
+          <div class="summary-ring" id="summaryRing"><span id="summaryNum">0</span></div>
+          <div>
+            <div class="summary-title" id="summaryTitle">Nessun tunnel attivo</div>
+            <div class="summary-sub" id="summarySub">—</div>
+          </div>
+        </div>
+        <div class="summary-actions">
+          <button class="btn btn-ghost btn-sm" data-action="connect-all"><span class="ico" data-icon="play"></span>Avvia tutti</button>
+          <button class="btn btn-ghost btn-sm" data-action="disconnect-all"><span class="ico" data-icon="stop"></span>Ferma tutti</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="drag-region"></div>
+
+      <!-- ============ TUNNELS VIEW ============ -->
+      <section class="view" id="view-tunnels">
+        <header class="page-head">
+          <div>
+            <h1>I tuoi tunnel</h1>
+            <p class="muted">Raggiungi DB e servizi interni di Test e Produzione dalla tua macchina, in modo sicuro.</p>
+          </div>
+          <button class="btn btn-primary" data-action="new-tunnel"><span class="ico" data-icon="plus"></span>Nuovo tunnel</button>
+        </header>
+
+        <div class="stats">
+          <div class="stat"><div class="stat-label">Attivi</div><div class="stat-value ok" id="statConnected">0</div></div>
+          <div class="stat"><div class="stat-label">In connessione</div><div class="stat-value warn" id="statPending">0</div></div>
+          <div class="stat"><div class="stat-label">In errore</div><div class="stat-value err" id="statError">0</div></div>
+          <div class="stat"><div class="stat-label">Traffico sessione</div><div class="stat-value" id="statTraffic">0 B</div></div>
+        </div>
+
+        <div class="toolbar">
+          <label class="search">
+            <span class="ico" data-icon="search"></span>
+            <input id="search" type="search" placeholder="Cerca per nome, host o porta…" />
+          </label>
+          <div class="chips" id="envFilter">
+            <button class="chip active" data-env="all">Tutti</button>
+            <button class="chip" data-env="test"><i class="env-dot env-test"></i>Test</button>
+            <button class="chip" data-env="prod"><i class="env-dot env-prod"></i>Produzione</button>
+            <button class="chip" data-env="dev"><i class="env-dot env-dev"></i>Sviluppo</button>
+            <button class="chip" data-env="other"><i class="env-dot env-other"></i>Altro</button>
+          </div>
+        </div>
+
+        <div class="grid" id="grid"></div>
+      </section>
+
+      <!-- ============ ACTIVITY VIEW ============ -->
+      <section class="view" id="view-activity" hidden>
+        <header class="page-head">
+          <div>
+            <h1>Attività</h1>
+            <p class="muted">Eventi di tutti i tunnel di questa sessione.</p>
+          </div>
+          <button class="btn btn-ghost" data-action="clear-activity"><span class="ico" data-icon="trash"></span>Svuota</button>
+        </header>
+        <div class="card log-card">
+          <div class="log" id="activityLog"></div>
+        </div>
+      </section>
+
+      <!-- ============ SETTINGS VIEW ============ -->
+      <section class="view" id="view-settings" hidden>
+        <header class="page-head">
+          <div>
+            <h1>Impostazioni</h1>
+            <p class="muted">Avvio, riconnessione, notifiche e sicurezza.</p>
+          </div>
+        </header>
+        <div class="settings" id="settings"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Drawer (editor / logs) -->
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer" id="drawer" aria-hidden="true"></aside>
+
+  <!-- Modal confirm -->
+  <div class="modal-wrap" id="modal" hidden></div>
+
+  <!-- Toasts -->
+  <div class="toasts" id="toasts"></div>
+
+  <script src="icons.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
